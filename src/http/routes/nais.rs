@@ -210,6 +210,14 @@ mod tests {
                 "expected {name} on /internal/metrics: {body}"
             );
         }
+        let process_start = body
+            .lines()
+            .find_map(|line| line.strip_prefix("process_start_time_seconds "))
+            .and_then(|value| value.parse::<f64>().ok());
+        assert!(
+            process_start.is_some_and(|value| value.is_finite() && value > 0.0),
+            "expected a positive process_start_time_seconds sample: {body}"
+        );
         Ok(())
     }
 }
