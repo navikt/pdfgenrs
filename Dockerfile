@@ -1,4 +1,4 @@
-FROM clux/muslrust:1.100.0-stable@sha256:d9add202a982d9fc46c4357538db7037577590f100480159df83dda65aecf8f2 AS builder
+FROM clux/muslrust:1.100.0-stable@sha256:7f48348bb38fb6f42737c1888de6eb1e3af2ef70e5e0df58717b88dea93d96bd AS builder
 RUN cargo install cargo-auditable --version 0.7.5
 WORKDIR /build
 ENV RUSTFLAGS='-C target-feature=+crt-static'
