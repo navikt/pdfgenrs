@@ -378,6 +378,10 @@ There is no OpenTelemetry runtime semantic convention for Rust. The process metr
 the naming used by the official Prometheus client libraries; the Tokio and saturation
 metrics use a local prefix.
 
+The application, `metrics-process` and `metrics-exporter-prometheus` must resolve to one
+`metrics` crate version. Separate versions have independent global recorders, so mismatches
+silently omit process metrics from `/internal/metrics`.
+
 | Metric | Type | Unit | What it tells you |
 |--------|------|------|-------------------|
 | `process_cpu_seconds_total` | Counter | seconds | `rate()` over this gives CPU cores in use. Sitting above the CPU request means the pod slows down when the node is busy. |
