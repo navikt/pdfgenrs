@@ -5,9 +5,10 @@ use std::sync::Arc;
 use typst::Library;
 use typst::foundations::Bytes;
 use typst::utils::LazyHash;
+use typst_library::visualize::{ExchangeFormat, RasterImage, SvgImage};
 
-use super::{PdfRenderError, validate_image};
-use crate::typst_world::{self, Fonts};
+use super::{ImageRejection, PdfRenderError, validate_image};
+use crate::typst_world::{self, Fonts, TypstWorldError};
 
 /// Converts a PNG, JPEG, WebP, or SVG image into PDF bytes.
 ///
@@ -58,8 +59,9 @@ pub(crate) fn image_to_pdf_with_validated_dimensions<B>(
 where
     B: AsRef<[u8]> + Send + Sync + 'static,
 {
+    let image_bytes = Bytes::new(image_bytes);
     let mut vfiles = HashMap::new();
-    vfiles.insert(req.image_path.to_string(), Bytes::new(image_bytes));
+    vfiles.insert(req.image_path.to_string(), image_bytes.clone());
 
     let source = image_typst_source(req.image_path, req.width, req.height);
 
@@ -71,10 +73,39 @@ where
         &source,
         vfiles,
         req.library,
-    );
+    )
+    .map_err(|source| {
+        if matches!(
+            &source,
+            TypstWorldError::CompilationFailed {
+                context: "compilation",
+                ..
+            }
+        ) && image_decode_failed(image_bytes, req.image_path)
+        {
+            PdfRenderError::InvalidImage {
+                source: ImageRejection::DecodeFailed {
+                    image_path: req.image_path.to_string(),
+                },
+            }
+        } else {
+            source.into()
+        }
+    });
     comemo::evict(req.comemo_eviction_threshold);
     counter!("comemo_evictions_total", &[("output", "image")]).increment(1);
-    result.map_err(PdfRenderError::from)
+    result
+}
+
+fn image_decode_failed(image_bytes: Bytes, image_path: &str) -> bool {
+    let format = match image_path.rsplit('.').next() {
+        Some("png") => ExchangeFormat::Png,
+        Some("jpg") => ExchangeFormat::Jpg,
+        Some("webp") => ExchangeFormat::Webp,
+        Some("svg") => return SvgImage::new(image_bytes).is_err(),
+        _ => return false,
+    };
+    RasterImage::plain(image_bytes, format).is_err()
 }
 
 /// Converts an image into PDF bytes using configured image dimension limits.
