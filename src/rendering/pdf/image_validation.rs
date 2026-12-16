@@ -1,6 +1,6 @@
 use super::image_header::{detect_image_format, image_dimensions_by_format};
 
-/// Why an uploaded image was rejected before compilation started.
+/// Why an uploaded image was rejected.
 ///
 /// The variants separate malformed input (which maps to `400 Bad Request`) from
 /// input that is well-formed but exceeds a configured limit (`413 Content Too
@@ -9,7 +9,9 @@ use super::image_header::{detect_image_format, image_dimensions_by_format};
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ImageRejection {
     /// The bytes do not match any supported image format.
-    UndetectableFormat { image_path: String },
+    UndetectableFormat {
+        image_path: String,
+    },
     /// The detected format contradicts the declared content type.
     FormatMismatch {
         image_path: String,
@@ -17,7 +19,9 @@ pub enum ImageRejection {
         detected: String,
     },
     /// The header could not be parsed into usable dimensions.
-    UnreadableDimensions { image_path: String },
+    UnreadableDimensions {
+        image_path: String,
+    },
     /// The image reports a zero width or height.
     ZeroDimension {
         image_path: String,
@@ -37,6 +41,9 @@ pub enum ImageRejection {
         pixels: u64,
         max: u64,
     },
+    DecodeFailed {
+        image_path: String,
+    },
 }
 
 impl ImageRejection {
@@ -53,6 +60,7 @@ impl ImageRejection {
             Self::ZeroDimension { .. } => "zero_dimension",
             Self::DimensionTooLarge { .. } => "dimension_too_large",
             Self::TooManyPixels { .. } => "too_many_pixels",
+            Self::DecodeFailed { .. } => "decode_failed",
         }
     }
 
@@ -110,6 +118,10 @@ impl std::fmt::Display for ImageRejection {
             } => write!(
                 f,
                 "Image '{image_path}' has {pixels} pixels, exceeding the maximum of {max}"
+            ),
+            Self::DecodeFailed { image_path } => write!(
+                f,
+                "Unsupported or corrupted image '{image_path}': unable to decode image"
             ),
         }
     }
