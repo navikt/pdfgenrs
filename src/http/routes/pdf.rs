@@ -154,7 +154,16 @@ pub(crate) async fn post_pdf_from_image(
         )
         .map_err(anyhow::Error::new)
     })
-    .await?;
+    .await
+    .map_err(|error| {
+        if let ApiError::GenerationFailed { source, .. } = &error
+            && let Some(gen_pdf::PdfRenderError::InvalidImage { source: rejection }) =
+                source.downcast_ref()
+        {
+            return rejection.clone().into();
+        }
+        error
+    })?;
 
     info!(app_name = %app_name, duration_ms = start.elapsed().as_millis(), "Done generating PDF from image");
     Ok(pdf_response(pdf_bytes))
@@ -423,6 +432,76 @@ mod tests {
         let status = post_image(state, "image/png", png_header(0, 100)).await;
 
         assert_eq!(status, StatusCode::BAD_REQUEST);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn post_image_returns_400_when_decode_fails() -> anyhow::Result<()> {
+        let state = make_state(HashMap::new(), HashMap::new(), false)?;
+        let server = TestServer::new(make_router(state.clone(), false));
+        let jpeg_header = vec![0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0, 100, 0, 100];
+        let mut webp_header = b"RIFF\x16\0\0\0WEBPVP8X\x0a\0\0\0".to_vec();
+        webp_header.extend_from_slice(&[0, 0, 0, 0, 99, 0, 0, 99, 0, 0]);
+
+        for (content_type, path, body) in [
+            ("image/png", "/image.png", png_header(100, 100)),
+            ("image/jpeg", "/image.jpg", jpeg_header),
+            ("image/webp", "/image.webp", webp_header),
+            (
+                "image/svg+xml",
+                "/image.svg",
+                br#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><path></svg>"#
+                    .to_vec(),
+            ),
+        ] {
+            assert_eq!(
+                crate::pdf::validate_image(
+                    &body,
+                    path,
+                    state.config.max_image_dimension_pixels,
+                    state.config.max_image_pixels,
+                )?,
+                (100, 100),
+            );
+            let response = server
+                .post("/image/myapp")
+                .content_type(content_type)
+                .bytes(Bytes::from(body))
+                .await;
+
+            assert_eq!(
+                response.status_code(),
+                StatusCode::BAD_REQUEST,
+                "{content_type}"
+            );
+            let problem = response.json::<Value>();
+            assert_eq!(problem["type"], "urn:pdfgenrs:error:invalid-image");
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn post_image_returns_500_for_internal_rendering_failure() -> anyhow::Result<()> {
+        let mut state = make_state(HashMap::new(), HashMap::new(), false)?;
+        let mut library = (**state.pdf_library).clone();
+        library.global.scope_mut().bind(
+            "place".into(),
+            typst::foundations::Binding::detached(typst::foundations::Value::None),
+        );
+        state.pdf_library = Arc::new(typst::utils::LazyHash::new(library));
+        let server = TestServer::new(make_router(state, false));
+
+        let response = server
+            .post("/image/myapp")
+            .content_type("image/png")
+            .bytes(Bytes::from(std::fs::read(
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/NAVLogoRed.png"),
+            )?))
+            .await;
+
+        assert_eq!(response.status_code(), StatusCode::INTERNAL_SERVER_ERROR);
+        let problem = response.json::<Value>();
+        assert_eq!(problem["type"], "urn:pdfgenrs:error:generation-failed");
         Ok(())
     }
 

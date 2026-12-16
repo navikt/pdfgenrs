@@ -274,13 +274,14 @@ so a 595 × 842 px image fills an A4 page exactly.
 - Response Content-Type: `application/pdf`
 - Success: `200 OK`
 - Common errors:
-  - `400 Bad Request` — the bytes are not a valid image, or contradict the declared
-    Content-Type (`type: urn:pdfgenrs:error:invalid-image`)
+  - `400 Bad Request` — the image is malformed (including corrupt image data with a
+    valid header) or contradicts the declared Content-Type
+    (`type: urn:pdfgenrs:error:invalid-image`)
   - `413 Payload Too Large` — the image exceeds `MAX_IMAGE_DIMENSION_PIXELS` (per side)
     or `MAX_IMAGE_PIXELS` (total), or the body exceeds `REQUEST_BODY_LIMIT_BYTES`
     (`type: urn:pdfgenrs:error:image-too-large`)
   - `415 Unsupported Media Type` — the Content-Type is not a supported image format
-  - `500 Internal Server Error` — rendering failed
+  - `500 Internal Server Error` — an internal rendering or export failure occurred
 
 Image dimensions are validated from the header before any pixels are decoded, so an
 oversized image is rejected cheaply without consuming compilation capacity. Note that a
