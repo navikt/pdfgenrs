@@ -7,6 +7,7 @@ const COMPILE_TIMEOUT_SECONDS_ENV: &str = "COMPILE_TIMEOUT_SECONDS";
 const SHUTDOWN_DRAIN_SECONDS_ENV: &str = "SHUTDOWN_DRAIN_SECONDS";
 const SEMAPHORE_ACQUIRE_TIMEOUT_SECONDS_ENV: &str = "SEMAPHORE_ACQUIRE_TIMEOUT_SECONDS";
 
+pub(crate) const DEFAULT_MAX_CONCURRENT_COMPILATIONS: usize = 4;
 pub const DEFAULT_COMEMO_EVICTION_THRESHOLD: usize = 15;
 pub const DEFAULT_MAX_IMAGE_DIMENSION_PIXELS: u32 = 8_192;
 pub const DEFAULT_MAX_IMAGE_PIXELS: u64 = 25_000_000;
@@ -50,8 +51,8 @@ pub struct Config {
     #[arg(long, env = SHUTDOWN_DRAIN_SECONDS_ENV, default_value_t = 5)]
     pub shutdown_drain_seconds: u64,
     /// Maximum number of concurrent compilation tasks allowed. Defaults to `4`; set to `0`
-    /// to disable the limit.
-    #[arg(long, env = "MAX_CONCURRENT_COMPILATIONS", default_value_t = 4)]
+    /// to disable the compilation limit. Request admission remains bounded.
+    #[arg(long, env = "MAX_CONCURRENT_COMPILATIONS", default_value_t = DEFAULT_MAX_CONCURRENT_COMPILATIONS)]
     pub max_concurrent_compilations: usize,
     /// Maximum time in seconds to wait for a compilation semaphore permit.
     /// When the timeout is exceeded, the server responds with `503 Service Unavailable`.
@@ -87,7 +88,7 @@ impl Default for Config {
             request_body_limit_bytes: DEFAULT_REQUEST_BODY_LIMIT_BYTES,
             compile_timeout_seconds: 30,
             shutdown_drain_seconds: 5,
-            max_concurrent_compilations: 4,
+            max_concurrent_compilations: DEFAULT_MAX_CONCURRENT_COMPILATIONS,
             semaphore_acquire_timeout_seconds: 10,
             comemo_eviction_threshold: DEFAULT_COMEMO_EVICTION_THRESHOLD,
             max_image_dimension_pixels: DEFAULT_MAX_IMAGE_DIMENSION_PIXELS,
