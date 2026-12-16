@@ -51,7 +51,7 @@ pub(crate) fn memory_sensitive_test_lock() -> &'static tokio::sync::Mutex<()> {
 
 /// Builds the full HTTP router for the PDF/HTML generation API.
 pub fn build_router(state: AppState, metrics_handle: PrometheusHandle) -> Router {
-    let request_body_limit_bytes = state.config.request_body_limit_bytes;
+    let request_body_limit = RequestBodyLimitLayer::new(state.config.request_body_limit_bytes);
     let mut pdf_router = Router::new()
         .route("/html/{app_name}", post(routes::pdf::post_pdf_from_html))
         .route("/image/{app_name}", post(routes::pdf::post_pdf_from_image))
@@ -69,16 +69,17 @@ pub fn build_router(state: AppState, metrics_handle: PrometheusHandle) -> Router
         .nest("/api/v1/genpdf", pdf_router)
         .nest("/api/v1/genhtml", html_router)
         .fallback(fallback_handler)
+        .layer(request_body_limit)
         .layer(middleware::map_response(framework_error_response));
 
     let api_routes = http_tracing::apply_http_tracing_layer(api_routes);
+    let nais_routes = routes::nais::nais_router(metrics_handle).layer(request_body_limit);
 
     api_routes
-        .merge(routes::nais::nais_router(metrics_handle))
+        .merge(nais_routes)
         .layer(middleware::from_fn(request_id::request_id_middleware))
         .layer(middleware::from_fn(metrics::track_metrics))
         .layer(DefaultBodyLimit::disable())
-        .layer(RequestBodyLimitLayer::new(request_body_limit_bytes))
         .with_state(state)
 }
 
@@ -182,32 +183,6 @@ mod tests {
                 .as_str()
                 .is_some_and(|detail| detail.contains("Unknown path. Known templates:"))
         );
-        Ok(())
-    }
-
-    #[tokio::test]
-    async fn body_limit_rejects_oversized_request() -> anyhow::Result<()> {
-        use crate::testutil::make_state_with_body_limit;
-
-        let limit: usize = 1024;
-        let state = make_state_with_body_limit(HashMap::new(), HashMap::new(), false, limit)?;
-        let metrics_handle = metrics::test_metrics_handle();
-        let router = build_router(state, metrics_handle);
-        let server = TestServer::new(router);
-
-        let oversized = vec![b'a'; limit + 1];
-        let response = server
-            .post("/api/v1/genpdf/myapp/mytemplate")
-            .content_type("application/json")
-            .bytes(axum::body::Bytes::from(oversized))
-            .await;
-
-        assert_eq!(response.status_code(), StatusCode::PAYLOAD_TOO_LARGE);
-        assert_problem_response(
-            &response,
-            StatusCode::PAYLOAD_TOO_LARGE,
-            "urn:pdfgenrs:error:payload-too-large",
-        )?;
         Ok(())
     }
 
@@ -428,7 +403,7 @@ mod tests {
     }
 
     #[test]
-    fn body_limit_rejection_emits_http_metrics() -> anyhow::Result<()> {
+    fn body_limit_rejections_return_problem_details_and_emit_http_metrics() -> anyhow::Result<()> {
         use crate::testutil::make_state_with_body_limit;
 
         let recorder = PrometheusBuilder::new().build_recorder();
@@ -444,22 +419,42 @@ mod tests {
                 let metrics_handle = metrics::test_metrics_handle();
                 let router = build_router(state, metrics_handle);
                 let server = TestServer::new(router);
-                let oversized = vec![b'a'; limit + 1];
-                let response = server
-                    .post("/api/v1/genpdf/myapp/mytemplate")
-                    .content_type("application/json")
-                    .bytes(axum::body::Bytes::from(oversized))
+                let oversized = axum::body::Bytes::from(vec![b'a'; limit + 1]);
+                let request_id = HeaderValue::from_static("oversized-request");
+                for declared_length in [None, Some(oversized.len())] {
+                    let request = server
+                        .post("/api/v1/genpdf/myapp/mytemplate")
+                        .content_type("application/json")
+                        .add_header("x-request-id", request_id.clone());
+                    let response = match declared_length {
+                        Some(length) => request.add_header(header::CONTENT_LENGTH, length),
+                        None => request.bytes(oversized.clone()),
+                    }
                     .await;
 
-                assert_eq!(response.status_code(), StatusCode::PAYLOAD_TOO_LARGE);
+                    assert_problem_response(
+                        &response,
+                        StatusCode::PAYLOAD_TOO_LARGE,
+                        "urn:pdfgenrs:error:payload-too-large",
+                    )?;
+                    assert_eq!(response.headers().get("x-request-id"), Some(&request_id));
+                    let body: serde_json::Value = serde_json::from_slice(response.as_bytes())?;
+                    assert_eq!(body["request_id"], request_id.to_str()?);
+                }
                 Ok::<(), anyhow::Error>(())
             })?;
             Ok(())
         })?;
 
         let output = handle.render();
-        assert!(output.contains("http_requests_total"));
-        assert!(output.contains(r#"status="413""#));
+        assert!(
+            output
+                .lines()
+                .any(|line| line.starts_with("http_requests_total{")
+                    && line.contains(r#"status="413""#)
+                    && line.ends_with(" 2")),
+            "expected both 413 responses to be counted: {output}"
+        );
         Ok(())
     }
 
