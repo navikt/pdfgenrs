@@ -213,8 +213,10 @@ The `type` member is a stable, machine-readable identifier. Clients should branc
 | `urn:pdfgenrs:error:overloaded`          | `503`  | Render request admission is full or the compilation permit wait timed out (includes `Retry-After`) |
 | `urn:pdfgenrs:error:generation-failed`   | `500`  | Internal rendering error                             |
 
-Request body-limit rejections, Axum JSON extractor rejections, method-not-allowed
-responses, and unknown-path fallbacks also use Problem Details.
+Request body-limit rejections use Problem Details whether an oversized
+`Content-Length` is declared or the limit is exceeded while reading the body.
+Axum JSON extractor rejections, method-not-allowed responses, and unknown-path
+fallbacks also use Problem Details.
 
 Typst PDF export failures include the full export diagnostic message in `detail`,
 These diagnostics may contain document content. Other
