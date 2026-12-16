@@ -171,6 +171,16 @@ ENV REQUEST_BODY_LIMIT_BYTES=3145728
 
 A request body larger than the limit is rejected with `413 Payload Too Large` before the handler runs.
 
+### Render request admission
+
+All generation endpoints share an admission limit of twice `MAX_CONCURRENT_COMPILATIONS`
+(8 requests by default). If `MAX_CONCURRENT_COMPILATIONS` is `0`, the compilation
+limit is disabled but the admission limit stays at 8. Admission slots cover requests
+reading their bodies, waiting for a compilation permit, or awaiting a render result.
+When all slots are occupied, new render requests receive `503 Service Unavailable`
+with `Retry-After` without buffering the body. Health and metrics endpoints are not
+subject to this limit.
+
 ### Error responses
 
 Application errors returned by generation handlers use
@@ -200,7 +210,7 @@ The `type` member is a stable, machine-readable identifier. Clients should branc
 | `urn:pdfgenrs:error:invalid-image`       | `400`  | Image is malformed or contradicts its Content-Type   |
 | `urn:pdfgenrs:error:image-too-large`     | `413`  | Image exceeds a configured dimension or pixel limit  |
 | `urn:pdfgenrs:error:timeout`             | `408`  | Compilation exceeded `COMPILE_TIMEOUT_SECONDS`       |
-| `urn:pdfgenrs:error:overloaded`          | `503`  | Too many concurrent compilations (includes `Retry-After`) |
+| `urn:pdfgenrs:error:overloaded`          | `503`  | Render request admission is full or the compilation permit wait timed out (includes `Retry-After`) |
 | `urn:pdfgenrs:error:generation-failed`   | `500`  | Internal rendering error                             |
 
 Request body-limit rejections, Axum JSON extractor rejections, method-not-allowed

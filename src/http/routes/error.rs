@@ -276,7 +276,6 @@ impl IntoResponse for ApiError {
             Self::ServiceOverloaded {
                 retry_after_seconds,
             } => {
-                error!("Semaphore acquisition timed out; server is overloaded");
                 let mut response = problem_response(
                     StatusCode::SERVICE_UNAVAILABLE,
                     "urn:pdfgenrs:error:overloaded",
