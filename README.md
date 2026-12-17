@@ -462,6 +462,7 @@ Font files are loaded from `FONTS_DIR` (default: `fonts`) on startup.
 - https://github.com/navikt/medlemskap-oppslag-pdfgen
 - https://github.com/navikt/esyfo-pdfgen
 - https://github.com/navikt/historisk-superhelt/tree/main/pdfgen
+- https://github.com/navikt/pdfprod
 
 ## Environment variables
 
