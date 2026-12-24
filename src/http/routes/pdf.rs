@@ -10,7 +10,7 @@ use std::sync::Arc;
 use tracing::info;
 
 use super::error::ApiError;
-use super::{compile_blocking, lookup_template_and_data, lookup_template_with_data};
+use super::{RenderBody, compile_blocking, lookup_template_and_data, lookup_template_with_data};
 use crate::pdf as gen_pdf;
 use crate::state::AppState;
 
@@ -58,7 +58,7 @@ pub(crate) async fn get_pdf(
 pub(crate) async fn post_pdf(
     State(state): State<AppState>,
     Path((app_name, template_name)): Path<(String, String)>,
-    Json(json_data): Json<Value>,
+    RenderBody(Json(json_data)): RenderBody<Json<Value>>,
 ) -> Result<Response, ApiError> {
     let start = std::time::Instant::now();
     let template_key = (app_name.clone(), template_name.clone());
@@ -93,7 +93,7 @@ pub(crate) async fn post_pdf(
 pub(crate) async fn post_pdf_from_html(
     State(state): State<AppState>,
     Path(app_name): Path<String>,
-    html: String,
+    RenderBody(html): RenderBody<String>,
 ) -> Result<Response, ApiError> {
     let start = std::time::Instant::now();
     let html_converter = Arc::clone(&state.html_converter);
@@ -114,7 +114,7 @@ pub(crate) async fn post_pdf_from_image(
     State(state): State<AppState>,
     Path(app_name): Path<String>,
     headers: HeaderMap,
-    image_bytes: Bytes,
+    RenderBody(image_bytes): RenderBody<Bytes>,
 ) -> Result<Response, ApiError> {
     let start = std::time::Instant::now();
     let Some(image_path) = image_virtual_path(headers.get(header::CONTENT_TYPE)) else {
@@ -217,7 +217,9 @@ mod tests {
     use axum::body::Bytes;
     use axum::http::{HeaderValue, header};
 
-    use super::{get_pdf, image_virtual_path, post_pdf, post_pdf_from_html, post_pdf_from_image};
+    use super::{
+        RenderBody, get_pdf, image_virtual_path, post_pdf, post_pdf_from_html, post_pdf_from_image,
+    };
     use crate::state::AppState;
     use crate::testutil::make_state;
 
@@ -241,17 +243,11 @@ mod tests {
 
     async fn delayed_post_pdf(
         State(state): State<AppState>,
-        Path((app_name, template_name)): Path<(String, String)>,
-        Json(json_data): Json<Value>,
+        path: Path<(String, String)>,
+        body: RenderBody<Json<Value>>,
     ) -> Response {
         tokio::time::sleep(Duration::from_millis(DELAYED_REQUEST_DURATION_MS)).await;
-        post_pdf(
-            State(state),
-            Path((app_name, template_name)),
-            Json(json_data),
-        )
-        .await
-        .into_response()
+        post_pdf(State(state), path, body).await.into_response()
     }
 
     fn make_router_with_delayed_post(state: AppState) -> Router {
@@ -1129,10 +1125,10 @@ mod tests {
     async fn delayed_post_pdf_from_html(
         State(state): State<AppState>,
         Path(app_name): Path<String>,
-        html: String,
+        body: RenderBody<String>,
     ) -> Response {
         tokio::time::sleep(Duration::from_millis(DELAYED_REQUEST_DURATION_MS)).await;
-        post_pdf_from_html(State(state), Path(app_name), html)
+        post_pdf_from_html(State(state), Path(app_name), body)
             .await
             .into_response()
     }
@@ -1141,10 +1137,10 @@ mod tests {
         State(state): State<AppState>,
         Path(app_name): Path<String>,
         headers: axum::http::HeaderMap,
-        image_bytes: Bytes,
+        body: RenderBody<Bytes>,
     ) -> Response {
         tokio::time::sleep(Duration::from_millis(DELAYED_REQUEST_DURATION_MS)).await;
-        post_pdf_from_image(State(state), Path(app_name), headers, image_bytes)
+        post_pdf_from_image(State(state), Path(app_name), headers, body)
             .await
             .into_response()
     }

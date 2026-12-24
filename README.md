@@ -171,6 +171,11 @@ ENV REQUEST_BODY_LIMIT_BYTES=3145728
 
 A request body larger than the limit is rejected with `413 Payload Too Large` before the handler runs.
 
+Render request bodies must be read within `REQUEST_BODY_TIMEOUT_SECONDS` (10 seconds
+by default). This is a deadline for the entire upload, not a timeout between chunks.
+If it expires, the server returns `408 Request Timeout` and releases the admission slot.
+Waiting for a compilation permit and rendering have separate timeouts.
+
 ### Render request admission
 
 All generation endpoints share an admission limit of twice `MAX_CONCURRENT_COMPILATIONS`
@@ -209,6 +214,7 @@ The `type` member is a stable, machine-readable identifier. Clients should branc
 | `urn:pdfgenrs:error:payload-too-large`   | `413`  | Request body exceeds the configured size limit       |
 | `urn:pdfgenrs:error:invalid-image`       | `400`  | Image is malformed or contradicts its Content-Type   |
 | `urn:pdfgenrs:error:image-too-large`     | `413`  | Image exceeds a configured dimension or pixel limit  |
+| `urn:pdfgenrs:error:request-body-timeout` | `408`  | Upload exceeded `REQUEST_BODY_TIMEOUT_SECONDS`      |
 | `urn:pdfgenrs:error:timeout`             | `408`  | Compilation exceeded `COMPILE_TIMEOUT_SECONDS`       |
 | `urn:pdfgenrs:error:overloaded`          | `503`  | Render request admission is full or the compilation permit wait timed out (includes `Retry-After`) |
 | `urn:pdfgenrs:error:generation-failed`   | `500`  | Internal rendering error                             |
@@ -480,6 +486,7 @@ variables. If neither is set, the default value is used.
 | `FONTS_DIR`                   | Directory containing font files used by Typst                                                                                                            | `fonts`           |
 | `DEV_MODE`                    | When `true`, enables GET endpoints and loads test data from `DATA_DIR`                                                                                   | `false`           |
 | `REQUEST_BODY_LIMIT_BYTES`    | Maximum accepted request body size in bytes                                                                                                              | `2097152` (2 MiB) |
+| `REQUEST_BODY_TIMEOUT_SECONDS` | Deadline in seconds for reading a render request body. Must be greater than `0`.                                                                         | `10`              |
 | `COMPILE_TIMEOUT_SECONDS`     | Maximum time in seconds to wait for compilation after acquiring a permit. Exceeding this timeout returns `408 Request Timeout`; already-running compilation continues and retains its permit until completion. | `30`              |
 | `SHUTDOWN_DRAIN_SECONDS`      | Duration in seconds to wait between marking the application as not ready and not alive during shutdown, allowing Kubernetes to stop routing new traffic. | `5`               |
 | `MAX_CONCURRENT_COMPILATIONS` | Maximum number of concurrent compilation tasks allowed. `0` disables the limit.                                                                          | `4`               |

@@ -33,6 +33,7 @@ pub(crate) fn make_state_with_body_limit(
         fonts_dir: PathBuf::from("fonts"),
         dev_mode,
         request_body_limit_bytes,
+        request_body_timeout_seconds: config::DEFAULT_REQUEST_BODY_TIMEOUT_SECONDS,
         compile_timeout_seconds: 30,
         shutdown_drain_seconds: 5,
         max_concurrent_compilations: 0,
