@@ -9,7 +9,7 @@ use serde_json::Value;
 use tracing::info;
 
 use super::error::ApiError;
-use super::{compile_blocking, lookup_template_and_data, lookup_template_with_data};
+use super::{RenderBody, compile_blocking, lookup_template_and_data, lookup_template_with_data};
 use crate::html as gen_html;
 use crate::state::AppState;
 
@@ -57,7 +57,7 @@ pub(crate) async fn get_html(
 pub(crate) async fn post_html(
     State(state): State<AppState>,
     Path((app_name, template_name)): Path<(String, String)>,
-    Json(json_data): Json<Value>,
+    RenderBody(Json(json_data)): RenderBody<Json<Value>>,
 ) -> Result<Response, ApiError> {
     let start = std::time::Instant::now();
     let template_key = (app_name.clone(), template_name.clone());
@@ -113,7 +113,7 @@ mod tests {
     use serde_json::Value;
     use tokio::time::{Duration, timeout};
 
-    use super::{get_html, post_html};
+    use super::{RenderBody, get_html, post_html};
     use crate::state::AppState;
     use crate::testutil::make_state;
 
@@ -133,17 +133,11 @@ mod tests {
 
     async fn delayed_post_html(
         State(state): State<AppState>,
-        Path((app_name, template_name)): Path<(String, String)>,
-        Json(json_data): Json<Value>,
+        path: Path<(String, String)>,
+        body: RenderBody<Json<Value>>,
     ) -> Response {
         tokio::time::sleep(Duration::from_millis(DELAYED_REQUEST_DURATION_MS)).await;
-        post_html(
-            State(state),
-            Path((app_name, template_name)),
-            Json(json_data),
-        )
-        .await
-        .into_response()
+        post_html(State(state), path, body).await.into_response()
     }
 
     fn make_router_with_delayed_post(state: AppState) -> Router {

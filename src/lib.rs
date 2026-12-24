@@ -402,6 +402,94 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn stalled_render_bodies_time_out_and_release_admission_slots() -> anyhow::Result<()> {
+        let mut state = make_state(HashMap::new(), HashMap::new(), false)?;
+        state.config.max_concurrent_compilations = 1;
+        state.config.request_body_timeout_seconds = 1;
+        let router = build_router(state, metrics::test_metrics_handle());
+
+        let stalled_request = |(path, content_type): (&str, &str)| {
+            let body = Full::new(axum::body::Bytes::from_static(b"{}"))
+                .with_trailers(std::future::pending());
+            Request::post(path)
+                .header(header::CONTENT_TYPE, content_type)
+                .header("x-request-id", "stalled-upload")
+                .body(Body::new(body))
+        };
+
+        for [first, second] in [
+            [
+                ("/api/v1/genpdf/myapp/document", "application/json"),
+                ("/api/v1/genhtml/myapp/document", "application/json"),
+            ],
+            [
+                ("/api/v1/genpdf/html/myapp", "text/html"),
+                ("/api/v1/genpdf/image/myapp", "image/png"),
+            ],
+        ] {
+            let first = stalled_request(first)?;
+            let second = stalled_request(second)?;
+            let (first, second) = timeout(Duration::from_secs(5), async {
+                tokio::join!(
+                    dispatch_request(router.clone(), first),
+                    dispatch_request(router.clone(), second),
+                )
+            })
+            .await?;
+
+            for response in [first?, second?] {
+                assert_eq!(response.status(), StatusCode::REQUEST_TIMEOUT);
+                assert_eq!(
+                    response.headers().get(header::CONTENT_TYPE),
+                    Some(&HeaderValue::from_static(
+                        "application/problem+json; charset=utf-8"
+                    ))
+                );
+                assert_eq!(
+                    response.headers().get("x-request-id"),
+                    Some(&HeaderValue::from_static("stalled-upload"))
+                );
+                let bytes = response.into_body().collect().await?.to_bytes();
+                let problem: serde_json::Value = serde_json::from_slice(&bytes)?;
+                assert_eq!(problem["type"], "urn:pdfgenrs:error:request-body-timeout");
+                assert_eq!(problem["status"], 408);
+                assert_eq!(problem["request_id"], "stalled-upload");
+            }
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn render_body_deadline_does_not_cover_waiting_for_compilation() -> anyhow::Result<()> {
+        let templates = HashMap::from([(
+            ("myapp".to_owned(), "document".to_owned()),
+            "Hello".to_owned(),
+        )]);
+        let mut state = make_state(templates, HashMap::new(), false)?;
+        let semaphore = Arc::new(Semaphore::new(1));
+        let _permit = Arc::clone(&semaphore).acquire_owned().await?;
+        state.compile_semaphore = Some(semaphore);
+        state.config.max_concurrent_compilations = 1;
+        state.config.semaphore_acquire_timeout_seconds = 2;
+        state.config.request_body_timeout_seconds = 1;
+        let router = build_router(state, metrics::test_metrics_handle());
+        let server = TestServer::new(router);
+
+        let response = timeout(
+            Duration::from_secs(5),
+            server
+                .post("/api/v1/genpdf/myapp/document")
+                .json(&serde_json::json!({})),
+        )
+        .await?;
+        assert_problem_response(
+            &response,
+            StatusCode::SERVICE_UNAVAILABLE,
+            "urn:pdfgenrs:error:overloaded",
+        )
+    }
+
+    #[tokio::test]
     async fn client_timeout_cancels_queued_compilation_without_stealing_permit()
     -> anyhow::Result<()> {
         let mut templates = HashMap::new();

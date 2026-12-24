@@ -34,7 +34,9 @@ pub(crate) enum ApiError {
     /// The requested template or application was not found.
     NotFound,
     /// The requested path does not match an API route.
-    UnknownPath { detail: String },
+    UnknownPath {
+        detail: String,
+    },
     /// An internal error occurred during document generation.
     GenerationFailed {
         app_name: String,
@@ -58,6 +60,7 @@ pub(crate) enum ApiError {
         detail: String,
         reason: &'static str,
     },
+    RequestBodyTimeout,
     /// The compilation task exceeded the configured timeout.
     RequestTimeout {
         app_name: String,
@@ -86,6 +89,7 @@ impl std::fmt::Debug for ApiError {
             Self::UnsupportedMediaType => write!(f, "UnsupportedMediaType"),
             Self::InvalidImage { reason, .. } => write!(f, "InvalidImage({reason})"),
             Self::ImageTooLarge { reason, .. } => write!(f, "ImageTooLarge({reason})"),
+            Self::RequestBodyTimeout => write!(f, "RequestBodyTimeout"),
             Self::RequestTimeout {
                 app_name,
                 template_name,
@@ -246,6 +250,14 @@ impl IntoResponse for ApiError {
                     StatusCode::PAYLOAD_TOO_LARGE,
                     "urn:pdfgenrs:error:image-too-large",
                     detail,
+                )
+            }
+            Self::RequestBodyTimeout => {
+                warn!("Request body timed out");
+                problem_response(
+                    StatusCode::REQUEST_TIMEOUT,
+                    "urn:pdfgenrs:error:request-body-timeout",
+                    "Request body upload did not complete in time",
                 )
             }
             Self::RequestTimeout {

@@ -3,9 +3,9 @@ use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
 use axum::{
-    extract::{Request, State},
+    extract::{FromRequest, Request, State},
     middleware::Next,
-    response::Response,
+    response::{IntoResponse, Response},
 };
 use metrics::{Gauge, counter, gauge, histogram};
 use serde_json::Value;
@@ -61,6 +61,21 @@ impl RenderAdmission {
             }
         })?;
         Ok(next.run(request).await)
+    }
+}
+
+pub(crate) struct RenderBody<T>(pub(crate) T);
+
+impl<T: FromRequest<AppState>> FromRequest<AppState> for RenderBody<T> {
+    type Rejection = Response;
+
+    async fn from_request(request: Request, state: &AppState) -> Result<Self, Self::Rejection> {
+        let deadline = Duration::from_secs(state.config.request_body_timeout_seconds);
+        tokio::time::timeout(deadline, T::from_request(request, state))
+            .await
+            .map_err(|_| ApiError::RequestBodyTimeout.into_response())?
+            .map(Self)
+            .map_err(IntoResponse::into_response)
     }
 }
 
