@@ -2,12 +2,18 @@ use std::path::PathBuf;
 use std::sync::{Arc, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use axum::{
+    extract::{FromRequest, Request, State},
+    middleware::Next,
+    response::{IntoResponse, Response},
+};
 use metrics::{Gauge, counter, gauge, histogram};
 use serde_json::Value;
-use tokio::sync::OwnedSemaphorePermit;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 use tracing::{error, info_span, warn};
 
 use self::error::ApiError;
+use crate::config::{Config, DEFAULT_MAX_CONCURRENT_COMPILATIONS};
 use crate::request_id::current_request_id;
 use crate::state::AppState;
 use crate::typst_world::Fonts;
@@ -23,6 +29,55 @@ const ACTIVE_COMPILATIONS_METRIC: &str = "template_compilations_active";
 const SEMAPHORE_WAITING_METRIC: &str = "template_compilation_semaphore_waiting";
 const SEMAPHORE_REJECTIONS_METRIC: &str = "template_compilation_semaphore_rejections_total";
 const IN_FLIGHT_AFTER_TIMEOUT_METRIC: &str = "template_compilations_in_flight_after_timeout";
+
+#[derive(Clone)]
+pub(crate) struct RenderAdmission {
+    permits: Arc<Semaphore>,
+    retry_after_seconds: u64,
+}
+
+impl RenderAdmission {
+    pub(crate) fn new(config: &Config) -> Self {
+        let compile_slots = match config.max_concurrent_compilations {
+            0 => DEFAULT_MAX_CONCURRENT_COMPILATIONS,
+            slots => slots,
+        };
+        let capacity = compile_slots.saturating_mul(2).min(Semaphore::MAX_PERMITS);
+        Self {
+            permits: Arc::new(Semaphore::new(capacity)),
+            retry_after_seconds: config.semaphore_acquire_timeout_seconds,
+        }
+    }
+
+    pub(crate) async fn admit(
+        State(admission): State<Self>,
+        request: Request,
+        next: Next,
+    ) -> Result<Response, ApiError> {
+        let _permit = admission.permits.try_acquire().map_err(|source| {
+            warn!(%source, "Render request admission rejected");
+            ApiError::ServiceOverloaded {
+                retry_after_seconds: admission.retry_after_seconds,
+            }
+        })?;
+        Ok(next.run(request).await)
+    }
+}
+
+pub(crate) struct RenderBody<T>(pub(crate) T);
+
+impl<T: FromRequest<AppState>> FromRequest<AppState> for RenderBody<T> {
+    type Rejection = Response;
+
+    async fn from_request(request: Request, state: &AppState) -> Result<Self, Self::Rejection> {
+        let deadline = Duration::from_secs(state.config.request_body_timeout_seconds);
+        tokio::time::timeout(deadline, T::from_request(request, state))
+            .await
+            .map_err(|_| ApiError::RequestBodyTimeout.into_response())?
+            .map(Self)
+            .map_err(IntoResponse::into_response)
+    }
+}
 
 struct GaugeGuard(Gauge);
 
@@ -218,6 +273,7 @@ pub(crate) async fn acquire_compile_permit(
             }
             Err(_elapsed) => {
                 counter!(SEMAPHORE_REJECTIONS_METRIC, &labels).increment(1);
+                error!("Semaphore acquisition timed out; server is overloaded");
                 Err(ApiError::ServiceOverloaded {
                     retry_after_seconds: state.config.semaphore_acquire_timeout_seconds,
                 })

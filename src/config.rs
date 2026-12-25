@@ -3,14 +3,17 @@ use std::path::{Path, PathBuf};
 use tracing::warn;
 
 const REQUEST_BODY_LIMIT_BYTES_ENV: &str = "REQUEST_BODY_LIMIT_BYTES";
+const REQUEST_BODY_TIMEOUT_SECONDS_ENV: &str = "REQUEST_BODY_TIMEOUT_SECONDS";
 const COMPILE_TIMEOUT_SECONDS_ENV: &str = "COMPILE_TIMEOUT_SECONDS";
 const SHUTDOWN_DRAIN_SECONDS_ENV: &str = "SHUTDOWN_DRAIN_SECONDS";
 const SEMAPHORE_ACQUIRE_TIMEOUT_SECONDS_ENV: &str = "SEMAPHORE_ACQUIRE_TIMEOUT_SECONDS";
 
+pub(crate) const DEFAULT_MAX_CONCURRENT_COMPILATIONS: usize = 4;
 pub const DEFAULT_COMEMO_EVICTION_THRESHOLD: usize = 15;
 pub const DEFAULT_MAX_IMAGE_DIMENSION_PIXELS: u32 = 8_192;
 pub const DEFAULT_MAX_IMAGE_PIXELS: u64 = 25_000_000;
 pub const DEFAULT_REQUEST_BODY_LIMIT_BYTES: usize = 2 * 1024 * 1024;
+pub const DEFAULT_REQUEST_BODY_TIMEOUT_SECONDS: u64 = 10;
 
 /// pdfgenrs: a PDF generation API server. It supports PDF/A-2a and PDF/UA-1 simultaneously.
 #[derive(Clone, Debug, Parser)]
@@ -40,6 +43,9 @@ pub struct Config {
     /// Maximum accepted request body size in bytes.
     #[arg(long, env = REQUEST_BODY_LIMIT_BYTES_ENV, default_value_t = DEFAULT_REQUEST_BODY_LIMIT_BYTES)]
     pub request_body_limit_bytes: usize,
+    /// Maximum time in seconds to read a render request body, before compilation starts.
+    #[arg(long, env = REQUEST_BODY_TIMEOUT_SECONDS_ENV, default_value_t = DEFAULT_REQUEST_BODY_TIMEOUT_SECONDS, value_parser = clap::value_parser!(u64).range(1..))]
+    pub request_body_timeout_seconds: u64,
     /// Maximum time in seconds allowed for a single compilation task (Typst to PDF/HTML).
     /// Requests exceeding this timeout will be aborted with a `408 Request Timeout`.
     #[arg(long, env = COMPILE_TIMEOUT_SECONDS_ENV, default_value_t = 30)]
@@ -50,8 +56,8 @@ pub struct Config {
     #[arg(long, env = SHUTDOWN_DRAIN_SECONDS_ENV, default_value_t = 5)]
     pub shutdown_drain_seconds: u64,
     /// Maximum number of concurrent compilation tasks allowed. Defaults to `4`; set to `0`
-    /// to disable the limit.
-    #[arg(long, env = "MAX_CONCURRENT_COMPILATIONS", default_value_t = 4)]
+    /// to disable the compilation limit. Request admission remains bounded.
+    #[arg(long, env = "MAX_CONCURRENT_COMPILATIONS", default_value_t = DEFAULT_MAX_CONCURRENT_COMPILATIONS)]
     pub max_concurrent_compilations: usize,
     /// Maximum time in seconds to wait for a compilation semaphore permit.
     /// When the timeout is exceeded, the server responds with `503 Service Unavailable`.
@@ -85,9 +91,10 @@ impl Default for Config {
             fonts_dir: PathBuf::from("fonts"),
             dev_mode: false,
             request_body_limit_bytes: DEFAULT_REQUEST_BODY_LIMIT_BYTES,
+            request_body_timeout_seconds: DEFAULT_REQUEST_BODY_TIMEOUT_SECONDS,
             compile_timeout_seconds: 30,
             shutdown_drain_seconds: 5,
-            max_concurrent_compilations: 4,
+            max_concurrent_compilations: DEFAULT_MAX_CONCURRENT_COMPILATIONS,
             semaphore_acquire_timeout_seconds: 10,
             comemo_eviction_threshold: DEFAULT_COMEMO_EVICTION_THRESHOLD,
             max_image_dimension_pixels: DEFAULT_MAX_IMAGE_DIMENSION_PIXELS,
@@ -180,6 +187,10 @@ mod tests {
             config.request_body_limit_bytes,
             DEFAULT_REQUEST_BODY_LIMIT_BYTES
         );
+        assert_eq!(
+            config.request_body_timeout_seconds,
+            DEFAULT_REQUEST_BODY_TIMEOUT_SECONDS
+        );
         assert_eq!(config.compile_timeout_seconds, 30);
         assert_eq!(config.shutdown_drain_seconds, 5);
         assert_eq!(config.max_concurrent_compilations, 4);
@@ -209,6 +220,7 @@ mod tests {
                 .env("FONTS_DIR", "custom-fonts")
                 .env("DEV_MODE", if value == "1" { "true" } else { value })
                 .env(REQUEST_BODY_LIMIT_BYTES_ENV, value)
+                .env(REQUEST_BODY_TIMEOUT_SECONDS_ENV, value)
                 .env(COMPILE_TIMEOUT_SECONDS_ENV, value)
                 .env(SHUTDOWN_DRAIN_SECONDS_ENV, value)
                 .env("MAX_CONCURRENT_COMPILATIONS", value)

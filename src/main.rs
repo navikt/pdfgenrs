@@ -125,6 +125,7 @@ async fn main() -> Result<()> {
         max_concurrent_compilations = cfg.max_concurrent_compilations,
         compile_timeout_seconds = cfg.compile_timeout_seconds,
         request_body_limit_bytes = cfg.request_body_limit_bytes,
+        request_body_timeout_seconds = cfg.request_body_timeout_seconds,
         comemo_eviction_threshold = cfg.comemo_eviction_threshold,
         "Starting pdfgenrs server"
     );
@@ -241,6 +242,7 @@ mod tests {
             fonts_dir: PathBuf::from("fonts"),
             dev_mode,
             request_body_limit_bytes,
+            request_body_timeout_seconds: config::DEFAULT_REQUEST_BODY_TIMEOUT_SECONDS,
             compile_timeout_seconds: 30,
             shutdown_drain_seconds: 5,
             max_concurrent_compilations: 0,

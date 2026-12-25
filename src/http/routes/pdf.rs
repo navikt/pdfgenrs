@@ -10,7 +10,7 @@ use std::sync::Arc;
 use tracing::info;
 
 use super::error::ApiError;
-use super::{compile_blocking, lookup_template_and_data, lookup_template_with_data};
+use super::{RenderBody, compile_blocking, lookup_template_and_data, lookup_template_with_data};
 use crate::pdf as gen_pdf;
 use crate::state::AppState;
 
@@ -58,7 +58,7 @@ pub(crate) async fn get_pdf(
 pub(crate) async fn post_pdf(
     State(state): State<AppState>,
     Path((app_name, template_name)): Path<(String, String)>,
-    Json(json_data): Json<Value>,
+    RenderBody(Json(json_data)): RenderBody<Json<Value>>,
 ) -> Result<Response, ApiError> {
     let start = std::time::Instant::now();
     let template_key = (app_name.clone(), template_name.clone());
@@ -93,7 +93,7 @@ pub(crate) async fn post_pdf(
 pub(crate) async fn post_pdf_from_html(
     State(state): State<AppState>,
     Path(app_name): Path<String>,
-    html: String,
+    RenderBody(html): RenderBody<String>,
 ) -> Result<Response, ApiError> {
     let start = std::time::Instant::now();
     let html_converter = Arc::clone(&state.html_converter);
@@ -114,7 +114,7 @@ pub(crate) async fn post_pdf_from_image(
     State(state): State<AppState>,
     Path(app_name): Path<String>,
     headers: HeaderMap,
-    image_bytes: Bytes,
+    RenderBody(image_bytes): RenderBody<Bytes>,
 ) -> Result<Response, ApiError> {
     let start = std::time::Instant::now();
     let Some(image_path) = image_virtual_path(headers.get(header::CONTENT_TYPE)) else {
@@ -154,7 +154,16 @@ pub(crate) async fn post_pdf_from_image(
         )
         .map_err(anyhow::Error::new)
     })
-    .await?;
+    .await
+    .map_err(|error| {
+        if let ApiError::GenerationFailed { source, .. } = &error
+            && let Some(gen_pdf::PdfRenderError::InvalidImage { source: rejection }) =
+                source.downcast_ref()
+        {
+            return rejection.clone().into();
+        }
+        error
+    })?;
 
     info!(app_name = %app_name, duration_ms = start.elapsed().as_millis(), "Done generating PDF from image");
     Ok(pdf_response(pdf_bytes))
@@ -208,7 +217,9 @@ mod tests {
     use axum::body::Bytes;
     use axum::http::{HeaderValue, header};
 
-    use super::{get_pdf, image_virtual_path, post_pdf, post_pdf_from_html, post_pdf_from_image};
+    use super::{
+        RenderBody, get_pdf, image_virtual_path, post_pdf, post_pdf_from_html, post_pdf_from_image,
+    };
     use crate::state::AppState;
     use crate::testutil::make_state;
 
@@ -232,17 +243,11 @@ mod tests {
 
     async fn delayed_post_pdf(
         State(state): State<AppState>,
-        Path((app_name, template_name)): Path<(String, String)>,
-        Json(json_data): Json<Value>,
+        path: Path<(String, String)>,
+        body: RenderBody<Json<Value>>,
     ) -> Response {
         tokio::time::sleep(Duration::from_millis(DELAYED_REQUEST_DURATION_MS)).await;
-        post_pdf(
-            State(state),
-            Path((app_name, template_name)),
-            Json(json_data),
-        )
-        .await
-        .into_response()
+        post_pdf(State(state), path, body).await.into_response()
     }
 
     fn make_router_with_delayed_post(state: AppState) -> Router {
@@ -423,6 +428,76 @@ mod tests {
         let status = post_image(state, "image/png", png_header(0, 100)).await;
 
         assert_eq!(status, StatusCode::BAD_REQUEST);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn post_image_returns_400_when_decode_fails() -> anyhow::Result<()> {
+        let state = make_state(HashMap::new(), HashMap::new(), false)?;
+        let server = TestServer::new(make_router(state.clone(), false));
+        let jpeg_header = vec![0xff, 0xd8, 0xff, 0xc0, 0, 17, 8, 0, 100, 0, 100];
+        let mut webp_header = b"RIFF\x16\0\0\0WEBPVP8X\x0a\0\0\0".to_vec();
+        webp_header.extend_from_slice(&[0, 0, 0, 0, 99, 0, 0, 99, 0, 0]);
+
+        for (content_type, path, body) in [
+            ("image/png", "/image.png", png_header(100, 100)),
+            ("image/jpeg", "/image.jpg", jpeg_header),
+            ("image/webp", "/image.webp", webp_header),
+            (
+                "image/svg+xml",
+                "/image.svg",
+                br#"<svg xmlns="http://www.w3.org/2000/svg" width="100" height="100"><path></svg>"#
+                    .to_vec(),
+            ),
+        ] {
+            assert_eq!(
+                crate::pdf::validate_image(
+                    &body,
+                    path,
+                    state.config.max_image_dimension_pixels,
+                    state.config.max_image_pixels,
+                )?,
+                (100, 100),
+            );
+            let response = server
+                .post("/image/myapp")
+                .content_type(content_type)
+                .bytes(Bytes::from(body))
+                .await;
+
+            assert_eq!(
+                response.status_code(),
+                StatusCode::BAD_REQUEST,
+                "{content_type}"
+            );
+            let problem = response.json::<Value>();
+            assert_eq!(problem["type"], "urn:pdfgenrs:error:invalid-image");
+        }
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn post_image_returns_500_for_internal_rendering_failure() -> anyhow::Result<()> {
+        let mut state = make_state(HashMap::new(), HashMap::new(), false)?;
+        let mut library = (**state.pdf_library).clone();
+        library.global.scope_mut().bind(
+            "place".into(),
+            typst::foundations::Binding::detached(typst::foundations::Value::None),
+        );
+        state.pdf_library = Arc::new(typst::utils::LazyHash::new(library));
+        let server = TestServer::new(make_router(state, false));
+
+        let response = server
+            .post("/image/myapp")
+            .content_type("image/png")
+            .bytes(Bytes::from(std::fs::read(
+                PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("resources/NAVLogoRed.png"),
+            )?))
+            .await;
+
+        assert_eq!(response.status_code(), StatusCode::INTERNAL_SERVER_ERROR);
+        let problem = response.json::<Value>();
+        assert_eq!(problem["type"], "urn:pdfgenrs:error:generation-failed");
         Ok(())
     }
 
@@ -1050,10 +1125,10 @@ mod tests {
     async fn delayed_post_pdf_from_html(
         State(state): State<AppState>,
         Path(app_name): Path<String>,
-        html: String,
+        body: RenderBody<String>,
     ) -> Response {
         tokio::time::sleep(Duration::from_millis(DELAYED_REQUEST_DURATION_MS)).await;
-        post_pdf_from_html(State(state), Path(app_name), html)
+        post_pdf_from_html(State(state), Path(app_name), body)
             .await
             .into_response()
     }
@@ -1062,10 +1137,10 @@ mod tests {
         State(state): State<AppState>,
         Path(app_name): Path<String>,
         headers: axum::http::HeaderMap,
-        image_bytes: Bytes,
+        body: RenderBody<Bytes>,
     ) -> Response {
         tokio::time::sleep(Duration::from_millis(DELAYED_REQUEST_DURATION_MS)).await;
-        post_pdf_from_image(State(state), Path(app_name), headers, image_bytes)
+        post_pdf_from_image(State(state), Path(app_name), headers, body)
             .await
             .into_response()
     }
