@@ -171,6 +171,21 @@ ENV REQUEST_BODY_LIMIT_BYTES=3145728
 
 A request body larger than the limit is rejected with `413 Payload Too Large` before the handler runs.
 
+Render request bodies must be read within `REQUEST_BODY_TIMEOUT_SECONDS` (10 seconds
+by default). This is a deadline for the entire upload, not a timeout between chunks.
+If it expires, the server returns `408 Request Timeout` and releases the admission slot.
+Waiting for a compilation permit and rendering have separate timeouts.
+
+### Render request admission
+
+All generation endpoints share an admission limit of twice `MAX_CONCURRENT_COMPILATIONS`
+(8 requests by default). If `MAX_CONCURRENT_COMPILATIONS` is `0`, the compilation
+limit is disabled but the admission limit stays at 8. Admission slots cover requests
+reading their bodies, waiting for a compilation permit, or awaiting a render result.
+When all slots are occupied, new render requests receive `503 Service Unavailable`
+with `Retry-After` without buffering the body. Health and metrics endpoints are not
+subject to this limit.
+
 ### Error responses
 
 Application errors returned by generation handlers use
@@ -199,12 +214,15 @@ The `type` member is a stable, machine-readable identifier. Clients should branc
 | `urn:pdfgenrs:error:payload-too-large`   | `413`  | Request body exceeds the configured size limit       |
 | `urn:pdfgenrs:error:invalid-image`       | `400`  | Image is malformed or contradicts its Content-Type   |
 | `urn:pdfgenrs:error:image-too-large`     | `413`  | Image exceeds a configured dimension or pixel limit  |
+| `urn:pdfgenrs:error:request-body-timeout` | `408`  | Upload exceeded `REQUEST_BODY_TIMEOUT_SECONDS`      |
 | `urn:pdfgenrs:error:timeout`             | `408`  | Compilation exceeded `COMPILE_TIMEOUT_SECONDS`       |
-| `urn:pdfgenrs:error:overloaded`          | `503`  | Too many concurrent compilations (includes `Retry-After`) |
+| `urn:pdfgenrs:error:overloaded`          | `503`  | Render request admission is full or the compilation permit wait timed out (includes `Retry-After`) |
 | `urn:pdfgenrs:error:generation-failed`   | `500`  | Internal rendering error                             |
 
-Request body-limit rejections, Axum JSON extractor rejections, method-not-allowed
-responses, and unknown-path fallbacks also use Problem Details.
+Request body-limit rejections use Problem Details whether an oversized
+`Content-Length` is declared or the limit is exceeded while reading the body.
+Axum JSON extractor rejections, method-not-allowed responses, and unknown-path
+fallbacks also use Problem Details.
 
 Typst PDF export failures include the full export diagnostic message in `detail`,
 These diagnostics may contain document content. Other
@@ -272,13 +290,14 @@ so a 595 × 842 px image fills an A4 page exactly.
 - Response Content-Type: `application/pdf`
 - Success: `200 OK`
 - Common errors:
-  - `400 Bad Request` — the bytes are not a valid image, or contradict the declared
-    Content-Type (`type: urn:pdfgenrs:error:invalid-image`)
+  - `400 Bad Request` — the image is malformed (including corrupt image data with a
+    valid header) or contradicts the declared Content-Type
+    (`type: urn:pdfgenrs:error:invalid-image`)
   - `413 Payload Too Large` — the image exceeds `MAX_IMAGE_DIMENSION_PIXELS` (per side)
     or `MAX_IMAGE_PIXELS` (total), or the body exceeds `REQUEST_BODY_LIMIT_BYTES`
     (`type: urn:pdfgenrs:error:image-too-large`)
   - `415 Unsupported Media Type` — the Content-Type is not a supported image format
-  - `500 Internal Server Error` — rendering failed
+  - `500 Internal Server Error` — an internal rendering or export failure occurred
 
 Image dimensions are validated from the header before any pixels are decoded, so an
 oversized image is rejected cheaply without consuming compilation capacity. Note that a
@@ -449,6 +468,8 @@ Font files are loaded from `FONTS_DIR` (default: `fonts`) on startup.
 - https://github.com/navikt/medlemskap-oppslag-pdfgen
 - https://github.com/navikt/esyfo-pdfgen
 - https://github.com/navikt/historisk-superhelt/tree/main/pdfgen
+- https://github.com/navikt/pdfprod
+- https://github.com/navikt/sp-sprinter
 
 ## Environment variables
 
@@ -465,6 +486,7 @@ variables. If neither is set, the default value is used.
 | `FONTS_DIR`                   | Directory containing font files used by Typst                                                                                                            | `fonts`           |
 | `DEV_MODE`                    | When `true`, enables GET endpoints and loads test data from `DATA_DIR`                                                                                   | `false`           |
 | `REQUEST_BODY_LIMIT_BYTES`    | Maximum accepted request body size in bytes                                                                                                              | `2097152` (2 MiB) |
+| `REQUEST_BODY_TIMEOUT_SECONDS` | Deadline in seconds for reading a render request body. Must be greater than `0`.                                                                         | `10`              |
 | `COMPILE_TIMEOUT_SECONDS`     | Maximum time in seconds to wait for compilation after acquiring a permit. Exceeding this timeout returns `408 Request Timeout`; already-running compilation continues and retains its permit until completion. | `30`              |
 | `SHUTDOWN_DRAIN_SECONDS`      | Duration in seconds to wait between marking the application as not ready and not alive during shutdown, allowing Kubernetes to stop routing new traffic. | `5`               |
 | `MAX_CONCURRENT_COMPILATIONS` | Maximum number of concurrent compilation tasks allowed. `0` disables the limit.                                                                          | `4`               |
