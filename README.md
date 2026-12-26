@@ -17,7 +17,7 @@ template guidance, and document checks.
 
 ## One-minute demo
 
-![One-minute demo: start pdfgenrs with Docker Compose, send synthetic JSON, and open the sample letter](resources/demo/quick-start.gif)
+![One-minute demo: start pdfgenrs with Docker Compose, send synthetic JSON, and open the sample letter](resources/demo/one-minute-demo.gif)
 
 ### Reproduce the demo without NAIS
 
