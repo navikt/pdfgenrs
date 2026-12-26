@@ -15,8 +15,66 @@ template guidance, and document checks.
 > [!NOTE]
 > This project is tailored to Nav's [NAIS platform](https://doc.nais.io/), but it can be adapted to other environments with small changes (for example, health-check paths or OpenTelemetry/NAIS-specific configuration).
 
+## One-minute demo
+
+![One-minute demo: start pdfgenrs with Docker Compose, send synthetic JSON, and open the sample letter](resources/demo/quick-start.gif)
+
+### Reproduce the demo without NAIS
+
+Generate a Norwegian sample letter locally with Git, curl, and Docker with
+[Compose](https://docs.docker.com/compose/install/) 2.23 or later. No NAIS account
+or custom Dockerfile is needed: use the
+[Compose setup from `pdfgenrs-test`](https://github.com/navikt/pdfgenrs-test/blob/f18bedcfc78121237f52f7da45048f999f49430e/docker-compose.yml),
+pinned to the revision used for this demo.
+
+```bash
+git clone https://github.com/navikt/pdfgenrs-test.git
+cd pdfgenrs-test
+git checkout --detach f18bedcfc78121237f52f7da45048f999f49430e
+docker compose up --detach
+
+curl --fail --silent --show-error \
+  --retry 20 --retry-all-errors --retry-delay 1 \
+  http://localhost:8080/internal/is_ready
+```
+
+The example uses port `8080`. The first start may take longer while Docker pulls
+the `linux/amd64` image. Once the service says `I'm ready`, send this synthetic
+JSON to the included `nav-brev/brev` template:
+
+```bash
+curl --fail --silent --show-error \
+  http://localhost:8080/api/v1/genpdf/nav-brev/brev \
+  --header 'Content-Type: application/json' \
+  --data-binary @- --output sample-letter.pdf <<'JSON'
+{
+  "tittel": "Eksempelbrev: Bekreftelse på veiledningsmøte",
+  "dato": "15. januar 2030",
+  "saksnummer": "DEMO-001",
+  "mottaker": {"navn": "Eksempel Mottaker"},
+  "avsender": {"navn": "Eksempelkontoret", "saksbehandler": "Eksempelteamet"},
+  "innhold": [
+    "Vi bekrefter veiledningsmøtet ditt 22. januar 2030 kl. 10.00.",
+    "Ta gjerne med spørsmål du vil snakke om. Du trenger ikke å sende inn dokumenter på forhånd.",
+    "Dette er et eksempelbrev. Møtet og alle opplysningene i brevet er fiktive."
+  ]
+}
+JSON
+```
+
+Open `sample-letter.pdf` or [download the sample letter (PDF)](resources/demo/sample-letter.pdf?raw=true).
+
+<img src="resources/demo/sample-letter.png" alt="Screenshot of the sample letter confirming a fictional guidance meeting" width="420">
+
+When you're done, stop the service from the `pdfgenrs-test` directory:
+
+```bash
+docker compose down
+```
+
 ## Table of contents
 
+- [One-minute demo](#one-minute-demo)
 - [Quick start](#quick-start)
 - [Technologies and tools](#technologies-and-tools)
 - [Folder structure](#folder-structure)
