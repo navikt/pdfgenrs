@@ -5,8 +5,6 @@
 [![Build main](https://github.com/navikt/pdfgenrs/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/navikt/pdfgenrs/actions/workflows/build.yml)
 ![GitHub Release](https://img.shields.io/github/v/release/navikt/pdfgenrs)
 
-[![One-minute demo: start pdfgenrs with Docker Compose, send synthetic JSON, and open the sample letter](resources/demo/quick-start.gif)](#quick-start)
-
 `pdfgenrs` is a Rust application for generating PDFs through an API. Typst and image
 generation use PDF/A-2a and PDF/UA-1 export settings simultaneously. HTML-to-PDF uses
 a separate converter without these settings.
@@ -14,21 +12,14 @@ a separate converter without these settings.
 See [ACCESSIBILITY.md](ACCESSIBILITY.md) for accessibility support, limitations,
 template guidance, and document checks.
 
-## Table of contents
+> [!NOTE]
+> This project is tailored to Nav's [NAIS platform](https://doc.nais.io/), but it can be adapted to other environments with small changes (for example, health-check paths or OpenTelemetry/NAIS-specific configuration).
 
-- [Quick start](#quick-start)
-- [Technologies and tools](#technologies-and-tools)
-- [Folder structure](#folder-structure)
-- [API](#api)
-- [Applications that use pdfgenrs](#applications-that-use-pdfgenrs)
-- [Environment variables](#environment-variables)
-- [Developing pdfgenrs](#developing-pdfgenrs)
-- [Performance tests](#performance-tests)
-- [Release](#release)
-- [Contact](#contact)
-- [Contributing](#contributing)
+## One-minute demo
 
-## Quick start
+![One-minute demo: start pdfgenrs with Docker Compose, send synthetic JSON, and open the sample letter](resources/demo/quick-start.gif)
+
+### Reproduce the demo without NAIS
 
 Generate a Norwegian sample letter locally with Git, curl, and Docker with
 [Compose](https://docs.docker.com/compose/install/) 2.23 or later. No NAIS account
@@ -81,6 +72,95 @@ When you're done, stop the service from the `pdfgenrs-test` directory:
 docker compose down
 ```
 
+## Table of contents
+
+- [One-minute demo](#one-minute-demo)
+- [Quick start](#quick-start)
+- [Technologies and tools](#technologies-and-tools)
+- [Folder structure](#folder-structure)
+- [API](#api)
+- [Applications that use pdfgenrs](#applications-that-use-pdfgenrs)
+- [Environment variables](#environment-variables)
+- [Developing pdfgenrs](#developing-pdfgenrs)
+- [Performance tests](#performance-tests)
+- [Release](#release)
+- [Contact](#contact)
+- [Contributing](#contributing)
+
+## Quick start
+
+Most teams use `pdfgenrs` as a base image together with their own templates. The base image already includes default fonts.
+
+1. Create a Dockerfile in your own repository:
+
+```dockerfile
+FROM ghcr.io/navikt/pdfgenrs:<release>
+
+COPY templates /app/templates
+```
+
+Find the latest `<release>` in [GitHub Releases](https://github.com/navikt/pdfgenrs/releases).
+
+2. Create the basic folder structure:
+
+```bash
+mkdir -p templates/your_appname
+```
+
+3. Add a Typst template (for example, `templates/your_appname/your_template.typ`):
+
+```typst
+#set document(title: "Example")
+#set text(lang: "en")
+#let data = json("/data/your_appname/your_template.json")
+
+#data.key
+```
+
+4. (Optional) Add custom fonts or resources:
+
+If your templates use custom fonts or reference resources (e.g., logos), add them to your Dockerfile:
+
+```dockerfile
+FROM ghcr.io/navikt/pdfgenrs:<release>
+
+COPY templates /app/templates
+COPY fonts /app/fonts
+COPY resources /app/resources
+```
+
+Create the corresponding directories locally:
+
+```bash
+mkdir -p fonts resources
+```
+
+5. Build and start the container from the directory containing your Dockerfile:
+
+```bash
+docker build --tag your-app-pdfgenrs .
+docker run --rm --name your-app-pdfgenrs -p 8080:8080 your-app-pdfgenrs
+```
+
+The container runs in the foreground. Stop it with Ctrl+C. Rebuild and restart it
+after changing templates or bundled assets.
+
+6. In another terminal, check readiness. Once it returns `200 OK`, run a request:
+
+```bash
+curl --fail --silent --show-error http://localhost:8080/internal/is_ready
+
+curl --fail --silent --show-error \
+  http://localhost:8080/api/v1/genpdf/your_appname/your_template \
+  -H "Content-Type: application/json" \
+  -d '{"key":"value"}' \
+  --output output.pdf
+```
+
+### Example implementation
+
+See the example project: https://github.com/navikt/pdfgenrs-test
+
 ## Technologies and tools
 
 - [Rust](https://rust-lang.org/)
@@ -104,30 +184,6 @@ docker compose down
   - Add other assets your templates need.
 
 For template examples, see [templates](templates).
-
-### Packaging your own templates
-
-To build a deployable image with your own templates, use a
-[released `pdfgenrs` image](https://github.com/navikt/pdfgenrs/releases) as the
-base. The base image includes default fonts.
-
-```dockerfile
-FROM ghcr.io/navikt/pdfgenrs:<release>
-
-COPY templates /app/templates
-```
-
-If your templates use custom fonts or resources, also copy those directories
-to `/app/fonts` or `/app/resources`. Rebuild the image after changing bundled
-files:
-
-```bash
-docker build --tag your-app-pdfgenrs .
-docker run --rm --name your-app-pdfgenrs -p 8080:8080 your-app-pdfgenrs
-```
-
-For deployments outside [NAIS](https://doc.nais.io/), configure health probes
-and OpenTelemetry for your environment.
 
 ## API
 
