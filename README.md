@@ -19,11 +19,10 @@ template guidance, and document checks.
 
 ![One-minute demo: start pdfgenrs with Docker Compose, send synthetic JSON, and open the sample letter](resources/demo/one-minute-demo.gif)
 
-### Reproduce the demo without NAIS
+### Reproduce the demo
 
 Generate a Norwegian sample letter locally with Git, curl, and Docker with
-[Compose](https://docs.docker.com/compose/install/) 2.23 or later. No NAIS account
-or custom Dockerfile is needed: use the
+[Compose](https://docs.docker.com/compose/install/) 2.23 or later. Use the
 [Compose setup from `pdfgenrs-test`](https://github.com/navikt/pdfgenrs-test/blob/f18bedcfc78121237f52f7da45048f999f49430e/docker-compose.yml),
 pinned to the revision used for this demo.
 
