@@ -5,6 +5,8 @@
 [![Build main](https://github.com/navikt/pdfgenrs/actions/workflows/build.yml/badge.svg?branch=main)](https://github.com/navikt/pdfgenrs/actions/workflows/build.yml)
 ![GitHub Release](https://img.shields.io/github/v/release/navikt/pdfgenrs)
 
+Send JSON. Get a PDF. No browser required.
+
 `pdfgenrs` is a Rust application for generating PDFs through an API. Typst and image
 generation use PDF/A-2a and PDF/UA-1 export settings simultaneously. HTML-to-PDF uses
 a separate converter without these settings.
