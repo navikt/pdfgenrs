@@ -11,6 +11,9 @@ Send JSON. Get a PDF. No browser required.
 generation use PDF/A-2a and PDF/UA-1 export settings simultaneously. HTML-to-PDF uses
 a separate converter without these settings.
 
+In our [CI benchmark](#performance-tests), **95% of Typst-to-PDF requests took
+under 40 ms**. But when deployed we have seen numbers like 13 and 11 ms, so its fast!
+
 See [ACCESSIBILITY.md](ACCESSIBILITY.md) for accessibility support, limitations,
 template guidance, and document checks.
 
