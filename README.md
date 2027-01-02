@@ -31,6 +31,8 @@ a separate converter without these settings.
 
 ## One-minute demo
 
+![Demo: start pdfgenrs with Docker, send JSON with curl, preview the PDF, and stop the container](resources/demo/one-minute-demo.gif)
+
 From the root of a `pdfgenrs` checkout, paste this into a shell with Docker
 and curl. It uses the published `linux/amd64` image and the included
 `nav-brev/brev` template to generate a Norwegian sample letter.
@@ -74,9 +76,6 @@ When you're done, stop the service. Docker removes the container automatically:
 ```bash
 docker stop pdfgenrs-demo
 ```
-
-The [original recording](resources/demo/one-minute-demo.gif) shows the same
-sample letter using Docker Compose.
 
 ## Quick start
 
