@@ -11,11 +11,20 @@ Send JSON. Get a PDF. No browser required.
 generation use PDF/A-2a and PDF/UA-1 export settings simultaneously. HTML-to-PDF uses
 a separate converter without these settings.
 
-In our [CI benchmark](#performance-tests), **95% of Typst-to-PDF requests took
-under 40 ms**. But when deployed we have seen numbers like 13 and 11 ms, so its fast!
+## Table of contents
 
-See [ACCESSIBILITY.md](ACCESSIBILITY.md) for accessibility support, limitations,
-template guidance, and document checks.
+- [One-minute demo](#one-minute-demo)
+- [Quick start](#quick-start)
+- [Technologies and tools](#technologies-and-tools)
+- [Folder structure](#folder-structure)
+- [API](#api)
+- [Applications that use pdfgenrs](#applications-that-use-pdfgenrs)
+- [Environment variables](#environment-variables)
+- [Developing pdfgenrs](#developing-pdfgenrs)
+- [Performance tests](#performance-tests)
+- [Release](#release)
+- [Contact](#contact)
+- [Contributing](#contributing)
 
 > [!NOTE]
 > This project is tailored to Nav's [NAIS platform](https://doc.nais.io/), but it can be adapted to other environments with small changes (for example, health-check paths or OpenTelemetry/NAIS-specific configuration).
@@ -76,20 +85,6 @@ When you're done, stop the service from the `pdfgenrs-test` directory:
 docker compose down
 ```
 
-## Table of contents
-
-- [One-minute demo](#one-minute-demo)
-- [Quick start](#quick-start)
-- [Technologies and tools](#technologies-and-tools)
-- [Folder structure](#folder-structure)
-- [API](#api)
-- [Applications that use pdfgenrs](#applications-that-use-pdfgenrs)
-- [Environment variables](#environment-variables)
-- [Developing pdfgenrs](#developing-pdfgenrs)
-- [Performance tests](#performance-tests)
-- [Release](#release)
-- [Contact](#contact)
-- [Contributing](#contributing)
 
 ## Quick start
 
