@@ -31,33 +31,25 @@ a separate converter without these settings.
 
 ## One-minute demo
 
-![One-minute demo: start pdfgenrs with Docker Compose, send synthetic JSON, and open the sample letter](resources/demo/one-minute-demo.gif)
+![Demo: start pdfgenrs with Docker, send JSON with curl, preview the PDF, and stop the container](resources/demo/one-minute-demo.gif)
 
-### Reproduce the demo
-
-Generate a Norwegian sample letter locally with Git, curl, and Docker with
-[Compose](https://docs.docker.com/compose/install/) 2.23 or later. Use the
-[Compose setup from `pdfgenrs-test`](https://github.com/navikt/pdfgenrs-test/blob/f18bedcfc78121237f52f7da45048f999f49430e/docker-compose.yml),
-pinned to the revision used for this demo.
+From the root of a `pdfgenrs` checkout, paste this into a shell with Docker
+and curl. It uses the published `linux/amd64` image and the included
+`nav-brev/brev` template to generate a Norwegian sample letter.
 
 ```bash
-git clone https://github.com/navikt/pdfgenrs-test.git
-cd pdfgenrs-test
-git checkout --detach f18bedcfc78121237f52f7da45048f999f49430e
-docker compose up --detach
+docker run --rm --detach --name pdfgenrs-demo --platform linux/amd64 \
+  --publish 127.0.0.1:8080:8080 \
+  --mount "type=bind,source=$PWD/templates,target=/app/templates,readonly" \
+  --mount "type=bind,source=$PWD/resources,target=/app/resources,readonly" \
+  ghcr.io/navikt/pdfgenrs:1.0.67 &&
 
 curl --fail --silent --show-error \
   --retry 20 --retry-all-errors --retry-delay 1 \
-  http://localhost:8080/internal/is_ready
-```
+  --output /dev/null http://127.0.0.1:8080/internal/is_ready &&
 
-The example uses port `8080`. The first start may take longer while Docker pulls
-the `linux/amd64` image. Once the service says `I'm ready`, send this synthetic
-JSON to the included `nav-brev/brev` template:
-
-```bash
 curl --fail --silent --show-error \
-  http://localhost:8080/api/v1/genpdf/nav-brev/brev \
+  http://127.0.0.1:8080/api/v1/genpdf/nav-brev/brev \
   --header 'Content-Type: application/json' \
   --data-binary @- --output sample-letter.pdf <<'JSON'
 {
@@ -79,12 +71,11 @@ Open `sample-letter.pdf` or [download the sample letter (PDF)](resources/demo/sa
 
 <img src="resources/demo/sample-letter.png" alt="Screenshot of the sample letter confirming a fictional guidance meeting" width="420">
 
-When you're done, stop the service from the `pdfgenrs-test` directory:
+When you're done, stop the service. Docker removes the container automatically:
 
 ```bash
-docker compose down
+docker stop pdfgenrs-demo
 ```
-
 
 ## Quick start
 
